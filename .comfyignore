@@ -1,0 +1,12 @@
+# Repository & CI/CD files
+.github/
+.gitignore
+.gitattributes
+.comfyignore
+
+# Development, docs, and test assets
+tests/
+docs/*
+!docs/example_workflow.png
+media/
+CONTRIBUTING.md

@@ -1,25 +1,16 @@
 [project]
-name = "rife_comfyui_wrapper"
-description = "ComfyUI-RIFE is an inference wrapper for RIFE designed for use with ComfyUI."
-version = "1.0.0"
-license = { file = "LICENSE" }
+name = "vfi-enhanced"
+description = "Video Frame Interpolation nodes for ComfyUI using RIFE (Real-Time Intermediate Flow Estimation) with support for fractional multiplier (e.g. with 24 fps source, 1.25x to 30 fps, 2.5x to 60 fps)."
+version = "1.1.0"
+license = { text = "MIT License" }
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
 
 [project.urls]
-Repository = "https://github.com/ModelTC/ComfyUI-VFI"
-#  Used by Comfy Registry https://comfyregistry.org
+Repository = "https://github.com/LionheartSilverblade/ComfyUI-VFI-Enhanced"
 
 [tool.comfy]
-PublisherId = "gaclove"
-DisplayName = "ComfyUI-VFI"
-Icon = ""
-
-[tool.ruff]
-line-length = 120
-
-[tool.ruff.lint]
-extend-select = ["I"]
-
-[tool.ruff.lint.per-file-ignores]
-
-"rife/train_log/RIFE_HDv3.py" = ["F"]
-"rife/train_log/IFNet_HDv3.py" = ["F"]
+PublisherId = "lionheart-silverblade"
+DisplayName = "VFI Enhanced"
