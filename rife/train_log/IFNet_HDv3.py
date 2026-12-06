@@ -3,10 +3,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from ..model.warplayer import warp
+from ..logging_utils import get_logger
 
 # from train_log.refine import *
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+logger = get_logger(__name__)
 
 
 def conv(in_planes, out_planes, kernel_size=3, stride=1, padding=1, dilation=1):
@@ -171,7 +173,7 @@ class IFNet(nn.Module):
                     scale=scale_list[i],
                 )
                 if ensemble:
-                    print("warning: ensemble is not supported since RIFEv4.21")
+                    logger.warning("Ensemble is not supported since RIFE v4.21.")
             else:
                 wf0 = warp(f0, flow[:, :2])
                 wf1 = warp(f1, flow[:, 2:4])
@@ -192,7 +194,7 @@ class IFNet(nn.Module):
                     scale=scale_list[i],
                 )
                 if ensemble:
-                    print("warning: ensemble is not supported since RIFEv4.21")
+                    logger.warning("Ensemble is not supported since RIFE v4.21.")
                 else:
                     mask = m0
                 flow = flow + fd
@@ -206,7 +208,7 @@ class IFNet(nn.Module):
         mask = torch.sigmoid(mask)
         result = warped_img0 * mask + warped_img1 * (1 - mask)
         if not fastmode:
-            print("contextnet is removed")
+            logger.warning("The context network has been removed.")
             """
             c0 = self.contextnet(img0, flow[:, :2])
             c1 = self.contextnet(img1, flow[:, 2:4])

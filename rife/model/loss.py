@@ -4,7 +4,11 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torchvision.models as models
 
+from ..logging_utils import configure_console_logging, get_logger
+
+
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+logger = get_logger(__name__)
 
 
 class EPE(nn.Module):
@@ -124,7 +128,8 @@ class VGGPerceptualLoss(torch.nn.Module):
 
 
 if __name__ == "__main__":
+    configure_console_logging()
     img0 = torch.zeros(3, 3, 256, 256).float().to(device)
     img1 = torch.tensor(np.random.normal(0, 1, (3, 3, 256, 256))).float().to(device)
     ternary_loss = Ternary()
-    print(ternary_loss(img0, img1).shape)
+    logger.info("Ternary loss output shape: %s", ternary_loss(img0, img1).shape)

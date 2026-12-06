@@ -1,0 +1,4 @@
+# Optional TensorRT backend dependencies.
+# Versions tested: ONNX 1.22.0 and TensorRT 11.5.0.63.
+onnx
+tensorrt

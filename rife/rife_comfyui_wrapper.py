@@ -16,6 +16,7 @@ class RIFEWrapper:
         self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.use_fp16 = use_fp16 and torch.cuda.is_available()
         self.use_channels_last = self.use_fp16
+        self.inference_backend = None
 
         torch.set_grad_enabled(False)
         if torch.cuda.is_available():
@@ -122,7 +123,11 @@ class RIFEWrapper:
                         source_cache[src_idx] = images[src_idx].to(device=self.device, dtype=gpu_dtype)
 
                 # Prepare batch tensors on GPU
-                memory_format = torch.channels_last if self.use_channels_last else torch.contiguous_format
+                memory_format = (
+                    torch.channels_last
+                    if self.use_channels_last and self.inference_backend is None
+                    else torch.contiguous_format
+                )
                 batch_I0 = torch.empty(
                     (current_batch_size, 3, ph, pw),
                     dtype=gpu_dtype,
@@ -150,7 +155,16 @@ class RIFEWrapper:
                     timesteps.append(interp_factor)
 
                 # Batch inference
-                interpolated_batch = self.model.inference_batch(batch_I0, batch_I1, timesteps, scale=scale)
+                if self.inference_backend is None:
+                    interpolated_batch = self.model.inference_batch(batch_I0, batch_I1, timesteps, scale=scale)
+                else:
+                    interpolated_batch = self.inference_backend.inference_batch(
+                        batch_I0,
+                        batch_I1,
+                        timesteps,
+                        scale=scale,
+                        max_batch_size=batch_size,
+                    )
 
                 batch_results = (
                     interpolated_batch[:, :, :height, :width]
