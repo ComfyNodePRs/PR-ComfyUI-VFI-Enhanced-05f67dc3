@@ -1,7 +1,7 @@
 [project]
 name = "vfi-enhanced"
 description = "Video Frame Interpolation nodes for ComfyUI using RIFE (Real-Time Intermediate Flow Estimation) with support for fractional multiplier (e.g. with 24 fps source, 1.25x to 30 fps, 2.5x to 60 fps)."
-version = "1.2.0"
+version = "1.2.1"
 license = { text = "MIT License" }
 dynamic = ["dependencies"]
 
