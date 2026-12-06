@@ -29,10 +29,7 @@ cd ComfyUI-VFI
 pip install -r requirements.txt
 ```
 
-- The RIFE model will be automatically downloaded on first use
-  - Alternatively, you can manually place `rife_v4.26.safetensors` in:
-    - `ComfyUI-VFI/rife/train_log/`
-    - Or `ComfyUI/models/rife/`
+- The RIFE model will be automatically downloaded to `ComfyUI/models/frame_interpolation/` on first use. Alternatively, manually place `rife_v4.26.safetensors` in that directory.
 
 ## Usage
 

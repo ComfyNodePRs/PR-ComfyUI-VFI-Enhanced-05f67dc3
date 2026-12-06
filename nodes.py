@@ -170,28 +170,18 @@ class RIFEInterpolation:
         if cache_key in MODEL_CACHE:
             return MODEL_CACHE[cache_key]
 
-        # Look for model in multiple locations
-        model_paths = [
-            os.path.join(os.path.dirname(__file__), "rife", "train_log", model_name),
-            os.path.join(os.path.dirname(__file__), "models", model_name),
-        ]
-
-        # Add ComfyUI model directory if available
+        # Use ComfyUI's standard frame interpolation model directory.
         if folder_paths and hasattr(folder_paths, "models_dir"):
-            model_paths.insert(1, os.path.join(folder_paths.models_dir, "rife", model_name))
+            model_directory = os.path.join(folder_paths.models_dir, "frame_interpolation")
+        else:
+            model_directory = os.path.abspath(
+                os.path.join(os.path.dirname(__file__), "..", "..", "models", "frame_interpolation")
+            )
+        model_path = os.path.join(model_directory, model_name)
 
-        model_path = None
-        for path in model_paths:
-            if os.path.exists(path):
-                model_path = path
-                break
-
-        if model_path is None:
+        if not os.path.exists(model_path):
             # Try to download the model automatically
             print(f"RIFE model '{model_name}' not found. Attempting to download...")
-
-            # Default download location
-            download_target = os.path.join(os.path.dirname(__file__), "rife", "train_log")
 
             try:
                 # Run the download script
@@ -199,16 +189,14 @@ class RIFEInterpolation:
 
                 if os.path.exists(download_script):
                     result = subprocess.run(
-                        [sys.executable, download_script, download_target], capture_output=True, text=True
+                        [sys.executable, download_script, model_directory], capture_output=True, text=True
                     )
 
                     if result.returncode == 0:
                         print("Model downloaded successfully!")
-                        # Check if model now exists
-                        model_path = os.path.join(download_target, model_name)
                         if not os.path.exists(model_path):
                             raise FileNotFoundError(
-                                f"Model download completed but '{model_name}' not found at expected location."
+                                f"Model download completed but '{model_name}' was not found at {model_path}."
                             )
                     else:
                         details = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
@@ -216,15 +204,13 @@ class RIFEInterpolation:
                 else:
                     raise FileNotFoundError(
                         f"Download script not found at {download_script}. "
-                        f"Please manually download the model and place it in one of these locations:\n"
-                        + "\n".join(f"  - {p}" for p in model_paths)
+                        f"Please manually download the model and place it at {model_path}."
                     )
 
             except Exception as e:
                 raise RuntimeError(
                     f"Failed to automatically download RIFE model: {str(e)}\n"
-                    f"Please manually download the model and place it in one of these locations:\n"
-                    + "\n".join(f"  - {p}" for p in model_paths)
+                    f"Please manually download the model and place it at {model_path}."
                 )
 
         # Load model
