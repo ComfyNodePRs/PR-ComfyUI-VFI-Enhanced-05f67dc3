@@ -1,17 +1,35 @@
-# ComfyUI-VFI
+# ComfyUI-VFI-Enhanced
 
-Video Frame Interpolation nodes for ComfyUI using RIFE (Real-Time Intermediate Flow Estimation).
+Video Frame Interpolation nodes for ComfyUI using RIFE (Real-Time Intermediate Flow Estimation) with support for fractional multiplier (e.g. with 24 fps source, 1.25x to 30 fps, 2.5x to 60 fps).
 
-![RIFE](./docs/image.png)
+![Example Workflow](./docs/example_workflow.png)
 
 ## Features
 
+This is a fork of the original project at [GACLove/ComfyUI-VFI](https://github.com/GACLove/ComfyUI-VFI). One of its key features is the support for fractional multiplier. Most alternative RIFE frame interpolation native and custom nodes only allows integer multipliers, making it inflexible to handle different FPS interpolation requirements without resorting first interpolating to a high fps then dropping frames, which could make animations look choppy with skipped frames.
+
 - High-quality frame interpolation using RIFE
-- Convert between different frame rates (e.g., 30fps to 60fps)
+- Support for any fractional frame interpolation multipliers
 - Adjustable processing scale for performance/quality trade-off
 - Model caching for efficient processing
 - Progress tracking in ComfyUI
 - Channels-last memory format for CUDA FP16 inference
+
+This fork adds further enhancements. These enhancements were developed with Microsoft Copilot.
+
+- Supported model format is now safetensors instead of pickle for better loading and security.
+  - The RIFE v4.26 model (`rife_v4.26.safetensors`) is downloaded from
+[Comfy-Org/Frame-Interpolation](https://huggingface.co/Comfy-Org/Frame-Interpolation/tree/main/frame_interpolation) into `ComfyUI/model/frame_interpolation` as used by ComfyUI's native frame interpolation node.
+  - Only RIFE v4.26 is supported currently; the other versions are not tested.
+- Improved processing speed.
+  - Fixed FP16 batched inference instead of serial inference.
+  - No longer calls no longer calls `torch.cuda.empty_cache()` after every batch.
+  - Applied channels-last to CUDA FP16 path.
+- Reduce peak memory usage.
+  - Add an inference-only RIFE forward path
+  - Preallocate the output tensor instead of collecting frames and stacking them
+  - Bound the warp-grid cache.
+- Fixed node caching so the custom node does not rerun if none of its inputs have changed.
 
 ## Installation
 
@@ -19,13 +37,13 @@ Video Frame Interpolation nodes for ComfyUI using RIFE (Real-Time Intermediate F
 
 ```bash
 cd ComfyUI/custom_nodes
-git clone https://github.com/your-username/ComfyUI-VFI.git
+git clone https://github.com/LionheartSilverblade/ComfyUI-VFI-Enhanced.git
 ```
 
 - Install required dependencies:
 
 ```bash
-cd ComfyUI-VFI
+cd ComfyUI-VFI-Enhanced
 pip install -r requirements.txt
 ```
 
@@ -43,6 +61,8 @@ The node will appear in the "image/animation" category as "RIFE Frame Interpolat
 - **scale**: Processing scale factor (default: 1.0)
   - Lower values (0.25-0.5) for faster processing
   - Higher values (1.0-4.0) for better quality
+- **batch_size**: Batches multiple frames to be processed together in one vectorized GPU forward pass. May improve processing speed especially for lower resolution videos. High batch size may saturate the GPU and limit processing speed gains. (default: 8)
+- **use_fp16**: Use half precision (FP16) for faster inference and lower VRAM usage. (default: true)
 
 ### Output
 
@@ -50,13 +70,10 @@ The node will appear in the "image/animation" category as "RIFE Frame Interpolat
 
 ## Example Workflow
 
-1. Load video frames using a video loader node
-2. Connect to RIFE Frame Interpolation node
-3. Set source and target FPS
-4. Connect output to video encoder or preview
+In ComfyUI, go to Templates and scroll down to ComfyUI-VFI-Enhanced extension for an example workflow.
 
-## Model Download
-
-The RIFE v4.26 model (`rife_v4.26.safetensors`) is downloaded from
-[Comfy-Org/Frame-Interpolation](https://huggingface.co/Comfy-Org/Frame-Interpolation/tree/main/frame_interpolation).
-Model weights are loaded and saved using safetensors; pickle checkpoints are not supported.
+1. Load video frames using a video loader node. [Kosinkadink/ComfyUI-VideoHelperSuite](https://github.com/kosinkadink/ComfyUI-VideoHelperSuite) is highly recommended for better video processing.
+2. Connect to RIFE Frame Interpolation node.
+3. Set source and target FPS.
+4. Connect output to video encoder or preview.
+5. For long videos, use the VideoHelperSuite Meta Batch Manager node to automatically process the video in shorter clips and stitch them into the final interpolated video. Consider select a common multiple of the source and target FPS for `frames_per_batch` to reduce jitters at clip boundaries (e.g. for 24 FPS to 60 FPS, pick multiples of 120).
