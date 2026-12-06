@@ -11,6 +11,7 @@ Video Frame Interpolation nodes for ComfyUI using RIFE (Real-Time Intermediate F
 - Adjustable processing scale for performance/quality trade-off
 - Model caching for efficient processing
 - Progress tracking in ComfyUI
+- Channels-last memory format for CUDA FP16 inference
 
 ## Installation
 
@@ -29,7 +30,7 @@ pip install -r requirements.txt
 ```
 
 - The RIFE model will be automatically downloaded on first use
-  - Alternatively, you can manually place `flownet.pkl` in:
+  - Alternatively, you can manually place `rife_v4.26.safetensors` in:
     - `ComfyUI-VFI/rife/train_log/`
     - Or `ComfyUI/models/rife/`
 
@@ -59,4 +60,6 @@ The node will appear in the "image/animation" category as "RIFE Frame Interpolat
 
 ## Model Download
 
-The RIFE model (`flownet.pkl`) can be downloaded from the official RIFE repository.
+The RIFE v4.26 model (`rife_v4.26.safetensors`) is downloaded from
+[Comfy-Org/Frame-Interpolation](https://huggingface.co/Comfy-Org/Frame-Interpolation/tree/main/frame_interpolation).
+Model weights are loaded and saved using safetensors; pickle checkpoints are not supported.

@@ -15,6 +15,7 @@ class RIFEWrapper:
     def __init__(self, model_path, device: Optional[torch.device] = None, use_fp16: bool = False):
         self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.use_fp16 = use_fp16 and torch.cuda.is_available()
+        self.use_channels_last = self.use_fp16
 
         torch.set_grad_enabled(False)
         if torch.cuda.is_available():
@@ -30,7 +31,7 @@ class RIFEWrapper:
 
         # Convert to fp16 if requested
         if self.use_fp16:
-            self.model.flownet = self.model.flownet.half()
+            self.model.flownet = self.model.flownet.half().to(memory_format=torch.channels_last)
 
     def interpolate_frames(
         self,
@@ -73,27 +74,31 @@ class RIFEWrapper:
         # Calculate frame positions
         frame_positions = self._calculate_target_frame_positions(source_fps, target_fps, total_source_frames)
 
-        # Pre-allocate output on CPU (NOT GPU to avoid OOM)
-        output_frames = []
-
         # Build interpolation job list
         interp_job_list = []
         output_index_map = {}  # Maps job_idx -> output position
+        direct_frame_positions = []
 
         for out_idx, (source_idx1, source_idx2, interp_factor) in enumerate(frame_positions):
             if interp_factor == 0.0 or source_idx1 == source_idx2:
-                # Direct copy, no interpolation needed
-                output_frames.append(images[source_idx1])
+                direct_frame_positions.append((out_idx, source_idx1))
             else:
-                # Need interpolation - add placeholder
-                output_frames.append(None)
                 job_idx = len(interp_job_list)
                 interp_job_list.append((source_idx1, source_idx2, interp_factor))
                 output_index_map[job_idx] = out_idx
 
         # Process interpolations in batches with streaming
         num_jobs = len(interp_job_list)
+        output_dtype = torch.promote_types(images.dtype, torch.float32) if num_jobs else images.dtype
+        output_frames = torch.empty(
+            (len(frame_positions), height, width, 3),
+            device=images.device,
+            dtype=output_dtype,
+        )
+        for out_idx, source_idx in direct_frame_positions:
+            output_frames[out_idx] = images[source_idx]
         gpu_dtype = torch.float16 if self.use_fp16 else torch.float32
+        source_cache = {}
 
         with torch.inference_mode():
             for batch_start in range(0, num_jobs, batch_size):
@@ -107,14 +112,29 @@ class RIFEWrapper:
                     source_frames_needed.add(source_idx1)
                     source_frames_needed.add(source_idx2)
 
-                # Load only required source frames to GPU
-                source_cache = {}
+                source_cache = {
+                    src_idx: source_cache[src_idx]
+                    for src_idx in source_frames_needed
+                    if src_idx in source_cache
+                }
                 for src_idx in source_frames_needed:
-                    source_cache[src_idx] = images[src_idx].to(device=self.device, dtype=gpu_dtype)
+                    if src_idx not in source_cache:
+                        source_cache[src_idx] = images[src_idx].to(device=self.device, dtype=gpu_dtype)
 
                 # Prepare batch tensors on GPU
-                batch_I0 = torch.empty((current_batch_size, 3, ph, pw), dtype=gpu_dtype, device=self.device)
-                batch_I1 = torch.empty((current_batch_size, 3, ph, pw), dtype=gpu_dtype, device=self.device)
+                memory_format = torch.channels_last if self.use_channels_last else torch.contiguous_format
+                batch_I0 = torch.empty(
+                    (current_batch_size, 3, ph, pw),
+                    dtype=gpu_dtype,
+                    device=self.device,
+                    memory_format=memory_format,
+                )
+                batch_I1 = torch.empty(
+                    (current_batch_size, 3, ph, pw),
+                    dtype=gpu_dtype,
+                    device=self.device,
+                    memory_format=memory_format,
+                )
                 timesteps = []
 
                 for i, job_idx in enumerate(range(batch_start, batch_end)):
@@ -132,25 +152,22 @@ class RIFEWrapper:
                 # Batch inference
                 interpolated_batch = self.model.inference_batch(batch_I0, batch_I1, timesteps, scale=scale)
 
-                # Transfer results to CPU and store
+                batch_results = (
+                    interpolated_batch[:, :, :height, :width]
+                    .permute(0, 2, 3, 1)
+                    .to(device=images.device, dtype=torch.float32)
+                )
                 for i, job_idx in enumerate(range(batch_start, batch_end)):
                     output_idx = output_index_map[job_idx]
-                    result = interpolated_batch[i, :, :height, :width].permute(1, 2, 0).cpu().to(torch.float32)
-                    output_frames[output_idx] = result
+                    output_frames[output_idx] = batch_results[i]
 
                 # Update progress
                 if progress_callback:
                     progress_callback(batch_end, num_jobs)
 
-                # Cleanup batch memory immediately
-                del batch_I0, batch_I1, interpolated_batch, source_cache
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
+                del batch_I0, batch_I1, interpolated_batch, batch_results
 
-        # Stack all output frames
-        result = torch.stack(output_frames, dim=0)
-
-        return result
+        return output_frames
 
     def _calculate_target_frame_positions(
         self, source_fps: float, target_fps: float, total_source_frames: int

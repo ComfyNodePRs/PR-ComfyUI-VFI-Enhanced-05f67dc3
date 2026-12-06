@@ -1,4 +1,5 @@
 import torch
+from safetensors.torch import load_file, save_file
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.optim import AdamW
 
@@ -30,75 +31,49 @@ class Model:
         self.flownet.to(device)
 
     def load_model(self, path, rank=0):
-        def convert(param):
-            if rank == -1:
-                return {k.replace("module.", ""): v for k, v in param.items() if "module." in k}
-            else:
-                return param
-
         if rank <= 0:
-            if torch.cuda.is_available():
-                try:
-                    # Try with weights_only=True for PyTorch >= 1.13
-                    self.flownet.load_state_dict(convert(torch.load(path, weights_only=True)), False)
-                except TypeError:
-                    # Fallback for older PyTorch versions
-                    self.flownet.load_state_dict(convert(torch.load(path)), False)
-            else:
-                try:
-                    # Try with weights_only=True for PyTorch >= 1.13
-                    self.flownet.load_state_dict(
-                        convert(torch.load(path, map_location="cpu", weights_only=True)),
-                        False,
-                    )
-                except TypeError:
-                    # Fallback for older PyTorch versions
-                    self.flownet.load_state_dict(
-                        convert(torch.load(path, map_location="cpu")),
-                        False,
-                    )
+            parameters = load_file(path, device="cpu")
+            normalized_parameters = {}
+            for key, value in parameters.items():
+                normalized_key = key[7:] if key.startswith("module.") else key
+                if normalized_key.startswith("blocks."):
+                    parts = normalized_key.split(".", 2)
+                    if len(parts) != 3 or not parts[1].isdigit():
+                        raise ValueError(f"Invalid RIFE block parameter name: {key}")
+                    normalized_key = f"block{parts[1]}.{parts[2]}"
+                if normalized_key in normalized_parameters:
+                    raise ValueError(f"Duplicate model parameter after key normalization: {normalized_key}")
+                normalized_parameters[normalized_key] = value
+            self.flownet.load_state_dict(normalized_parameters, strict=True)
 
     def save_model(self, path, rank=0):
         if rank == 0:
-            torch.save(self.flownet.state_dict(), "{}/flownet.pkl".format(path))
+            parameters = {
+                key: value.detach().cpu().contiguous()
+                for key, value in self.flownet.state_dict().items()
+            }
+            save_file(parameters, "{}/rife_v4.26.safetensors".format(path))
 
     def inference(self, img0, img1, timestep=0.5, scale=1.0):
         imgs = torch.cat((img0, img1), 1)
         scale_list = [16 / scale, 8 / scale, 4 / scale, 2 / scale, 1 / scale]
-        flow, mask, merged = self.flownet(imgs, timestep, scale_list)
-        # Return only the final result to save memory
-        result = merged[-1]
-        # Clear intermediate results
-        del flow, mask, merged
-        return result
+        return self.flownet(imgs, timestep, scale_list, inference_only=True)
 
     def inference_batch(self, batch_img0, batch_img1, timesteps, scale=1.0):
-        """Batch inference for multiple frame pairs at once"""
-        batch_size = batch_img0.shape[0]
+        """Run RIFE once for a batch of frame pairs."""
+        batch_count = batch_img0.shape[0]
 
-        # Concatenate all pairs
         imgs = torch.cat((batch_img0, batch_img1), 1)
-
-        # Pre-calculate scale list
         scale_list = [16 / scale, 8 / scale, 4 / scale, 2 / scale, 1 / scale]
 
-        # Process all timesteps (convert list to tensor if needed)
-        if isinstance(timesteps, list):
-            timesteps = torch.tensor(timesteps, device=batch_img0.device, dtype=batch_img0.dtype)
+        timesteps = torch.as_tensor(timesteps, device=batch_img0.device, dtype=batch_img0.dtype)
+        if timesteps.numel() == 1:
+            timesteps = timesteps.expand(batch_count)
+        elif timesteps.numel() != batch_count:
+            raise ValueError(f"Expected 1 or {batch_count} timesteps, got {timesteps.numel()}")
+        timesteps = timesteps.reshape(batch_count, 1, 1, 1)
 
-        # Batch process through network
-        results = []
-        for i in range(batch_size):
-            flow, mask, merged = self.flownet(
-                imgs[i : i + 1], timesteps[i] if timesteps.dim() > 0 else timesteps, scale_list
-            )
-            results.append(merged[-1])
-            # Clear intermediate results
-            del flow, mask, merged
-
-        # Stack results
-        result = torch.cat(results, dim=0)
-        return result
+        return self.flownet(imgs, timesteps, scale_list, inference_only=True)
 
     def update(self, imgs, gt, learning_rate=0, mul=1, training=True, flow_gt=None):
         for param_group in self.optimG.param_groups:

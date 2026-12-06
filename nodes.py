@@ -66,8 +66,8 @@ class RIFEInterpolation:
             },
             "optional": {
                 "model_name": (
-                    ["flownet.pkl"],
-                    {"default": "flownet.pkl", "tooltip": "RIFE model to use for interpolation"},
+                    ["rife_v4.26.safetensors"],
+                    {"default": "rife_v4.26.safetensors", "tooltip": "RIFE model to use for interpolation"},
                 ),
                 "batch_size": (
                     "INT",
@@ -99,7 +99,16 @@ class RIFEInterpolation:
 
     DESCRIPTION = "Interpolate video frames using RIFE (Real-Time Intermediate Flow Estimation) to increase frame rate"
 
-    def interpolate(self, images, source_fps, target_fps, scale, model_name="flownet.pkl", batch_size=8, use_fp16=True):
+    def interpolate(
+        self,
+        images,
+        source_fps,
+        target_fps,
+        scale,
+        model_name="rife_v4.26.safetensors",
+        batch_size=8,
+        use_fp16=True,
+    ):
         # Validate inputs
         if images is None or len(images) == 0:
             raise ValueError("No images provided")
@@ -202,7 +211,8 @@ class RIFEInterpolation:
                                 f"Model download completed but '{model_name}' not found at expected location."
                             )
                     else:
-                        raise RuntimeError(f"Model download failed: {result.stderr}")
+                        details = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
+                        raise RuntimeError(f"Model download failed: {details}")
                 else:
                     raise FileNotFoundError(
                         f"Download script not found at {download_script}. "

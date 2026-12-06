@@ -289,7 +289,7 @@
       "properties": {
         "Node name for S&R": "RIFEInterpolation"
       },
-      "widgets_values": [30, 24, 1, "flownet.pkl"]
+      "widgets_values": [30, 24, 1, "rife_v4.26.safetensors"]
     },
     {
       "id": 19,

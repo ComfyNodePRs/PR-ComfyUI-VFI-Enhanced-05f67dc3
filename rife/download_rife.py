@@ -2,134 +2,89 @@
 # coding: utf-8
 
 import argparse
+import hashlib
 import os
-import shutil
 import sys
-import zipfile
 from pathlib import Path
 
 import requests
 
 
+MODEL_FILENAME = "rife_v4.26.safetensors"
+MODEL_SHA256 = "151874592c877740e5db11522f4514df569eeafb0a0fcb2696f16e9e8d317c94"
+MODEL_URL = (
+    "https://huggingface.co/Comfy-Org/Frame-Interpolation/resolve/main/"
+    "frame_interpolation/rife_v4.26.safetensors"
+)
+MODEL_MIRROR_URL = MODEL_URL.replace("huggingface.co", "hf-mirror.com", 1)
+
+
 def is_huggingface_accessible():
     try:
-        _response = requests.get("https://huggingface.co", timeout=3)
+        with requests.get("https://huggingface.co", timeout=3) as response:
+            response.raise_for_status()
         return True
     except (requests.ConnectionError, requests.Timeout):
         return False
 
 
-def get_base_dir():
-    """Get project root directory"""
-    return Path(__file__).parent.parent
-
-
 def download_file(url, save_path):
-    """Download file"""
+    """Download and verify the RIFE safetensors model."""
+    save_path = Path(save_path)
+    temporary_path = save_path.with_name(save_path.name + ".part")
+    digest = hashlib.sha256()
+
     print(f"Starting download: {url}")
-    response = requests.get(url, stream=True)
-    response.raise_for_status()
+    try:
+        with requests.get(url, stream=True, timeout=(10, 60)) as response:
+            response.raise_for_status()
+            total_size = int(response.headers.get("content-length", 0))
+            downloaded_size = 0
+            with temporary_path.open("wb") as model_file:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        model_file.write(chunk)
+                        digest.update(chunk)
+                        downloaded_size += len(chunk)
+                        if total_size:
+                            progress = downloaded_size / total_size * 100
+                            print(f"\rDownload progress: {progress:.1f}%", end="", flush=True)
 
-    total_size = int(response.headers.get("content-length", 0))
-    downloaded_size = 0
+        actual_sha256 = digest.hexdigest()
+        if actual_sha256 != MODEL_SHA256:
+            raise ValueError(
+                f"Model SHA-256 mismatch: expected {MODEL_SHA256}, got {actual_sha256}"
+            )
 
-    with open(save_path, "wb") as f:
-        for chunk in response.iter_content(chunk_size=8192):
-            if chunk:
-                f.write(chunk)
-                downloaded_size += len(chunk)
-                if total_size > 0:
-                    progress = (downloaded_size / total_size) * 100
-                    print(f"\rDownload progress: {progress:.1f}%", end="", flush=True)
-
-    print(f"\nDownload completed: {save_path}")
-
-
-def extract_zip(zip_path, extract_to):
-    """Extract zip file"""
-    print(f"Starting extraction: {zip_path}")
-    with zipfile.ZipFile(zip_path, "r") as zip_ref:
-        zip_ref.extractall(extract_to)
-    print(f"Extraction completed: {extract_to}")
-
-
-def find_flownet_pkl(extract_dir):
-    """Find flownet.pkl file in extracted directory"""
-    for root, _dirs, files in os.walk(extract_dir):
-        for file in files:
-            if file == "flownet.pkl":
-                return os.path.join(root, file)
-    return None
+        os.replace(temporary_path, save_path)
+        print(f"\nDownload completed and verified: {save_path}")
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Download RIFE model to specified directory")
+    parser = argparse.ArgumentParser(description="Download the RIFE safetensors model")
     parser.add_argument("target_directory", help="Target directory path")
-
     args = parser.parse_args()
 
     target_dir = Path(args.target_directory)
     if not target_dir.is_absolute():
         target_dir = Path.cwd() / target_dir
-
-    base_dir = get_base_dir()
-    temp_dir = base_dir / "_temp"
-
-    # Create temporary directory
-    temp_dir.mkdir(exist_ok=True)
-
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    if not is_huggingface_accessible():
+    model_path = target_dir / MODEL_FILENAME
+    model_url = MODEL_URL if is_huggingface_accessible() else MODEL_MIRROR_URL
+    if model_url == MODEL_MIRROR_URL:
         print("huggingface.co is not accessible, using hf-mirror.com")
-        zip_url = "https://hf-mirror.com/hzwer/RIFE/resolve/main/RIFEv4.26_0921.zip"
-    else:
-        zip_url = "https://huggingface.co/hzwer/RIFE/resolve/main/RIFEv4.26_0921.zip"
-
-    zip_path = temp_dir / "RIFEv4.26_0921.zip"
 
     try:
-        download_file(zip_url, zip_path)
-        extract_zip(zip_path, temp_dir)
-        flownet_pkl = find_flownet_pkl(temp_dir)
-        if flownet_pkl:
-            target_file = target_dir / "flownet.pkl"
-            shutil.copy2(flownet_pkl, target_file)
-            print(f"flownet.pkl copied to: {target_file}")
-        else:
-            print("Error: flownet.pkl file not found")
-            return 1
-
+        download_file(model_url, model_path)
         print("RIFE model download and installation completed!")
         return 0
-
-    except Exception as e:
-        print(f"Error: {e}")
+    except Exception as error:
+        print(f"Error: {error}")
         return 1
-    finally:
-        print("Cleaning up temporary files...")
-
-        if zip_path.exists():
-            try:
-                zip_path.unlink()
-                print(f"Deleted: {zip_path}")
-            except Exception as e:
-                print(f"Error deleting zip file: {e}")
-
-        for item in temp_dir.iterdir():
-            if item.is_dir():
-                try:
-                    shutil.rmtree(item)
-                    print(f"Deleted directory: {item}")
-                except Exception as e:
-                    print(f"Error deleting directory {item}: {e}")
-
-        if temp_dir.exists() and not any(temp_dir.iterdir()):
-            try:
-                temp_dir.rmdir()
-                print(f"Deleted temp directory: {temp_dir}")
-            except Exception as e:
-                print(f"Error deleting temp directory: {e}")
 
 
 if __name__ == "__main__":

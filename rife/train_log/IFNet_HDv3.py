@@ -142,6 +142,7 @@ class IFNet(nn.Module):
         training=False,
         fastmode=True,
         ensemble=False,
+        inference_only=False,
     ):
         if not training:
             channel = x.shape[1] // 2
@@ -195,13 +196,15 @@ class IFNet(nn.Module):
                 else:
                     mask = m0
                 flow = flow + fd
-            mask_list.append(mask)
-            flow_list.append(flow)
+            if not inference_only:
+                mask_list.append(mask)
+                flow_list.append(flow)
             warped_img0 = warp(img0, flow[:, :2])
             warped_img1 = warp(img1, flow[:, 2:4])
-            merged.append((warped_img0, warped_img1))
+            if not inference_only:
+                merged.append((warped_img0, warped_img1))
         mask = torch.sigmoid(mask)
-        merged[4] = warped_img0 * mask + warped_img1 * (1 - mask)
+        result = warped_img0 * mask + warped_img1 * (1 - mask)
         if not fastmode:
             print("contextnet is removed")
             """
@@ -209,6 +212,9 @@ class IFNet(nn.Module):
             c1 = self.contextnet(img1, flow[:, 2:4])
             tmp = self.unet(img0, img1, warped_img0, warped_img1, mask, flow, c0, c1)
             res = tmp[:, :3] * 2 - 1
-            merged[4] = torch.clamp(merged[4] + res, 0, 1)
+            result = torch.clamp(result + res, 0, 1)
             """
+        if inference_only:
+            return result
+        merged[4] = result
         return flow_list, mask_list[4], merged
