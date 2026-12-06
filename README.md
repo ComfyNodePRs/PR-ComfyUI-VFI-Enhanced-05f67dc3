@@ -27,7 +27,6 @@ This fork adds further enhancements. These enhancements are developed with Micro
   - Applied channels-last to CUDA FP16 path.
 - Support TensorRT backend as an alternative to the default PyTorch backend.
   - This should generally improve processing speed when the TensorRT engine is compiled after the first run.
-  - FP16 is not supported in this TensorRT implementation.
 - Reduce peak memory usage.
   - Add an inference-only RIFE forward path
   - Preallocate the output tensor instead of collecting frames and stacking them
