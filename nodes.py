@@ -222,7 +222,7 @@ class RIFEInterpolation:
 
     @classmethod
     def IS_CHANGED(cls, **kwargs):
-        return float("NaN")
+        return False
 
 
 class CalculateLoadedFPS:
